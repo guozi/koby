@@ -27,7 +27,20 @@
 </template>
 
 <script setup>
-// 组件逻辑
+import { onMounted } from 'vue'
+import { useBookmarkStore } from './stores/bookmarks'
+
+const bookmarkStore = useBookmarkStore()
+
+// 在应用启动时初始化数据，从数据库加载收藏夹和书签数据
+onMounted(async () => {
+  try {
+    await bookmarkStore.initialize()
+    console.log('数据初始化成功')
+  } catch (error) {
+    console.error('数据初始化失败:', error)
+  }
+})
 </script>
 
 <style>

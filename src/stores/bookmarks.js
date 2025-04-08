@@ -1,83 +1,210 @@
 import { defineStore } from 'pinia'
-import { useLocalStorage } from '@vueuse/core'
+import { ref } from 'vue'
+import { bookmarksAPI, collectionsAPI, dataAPI } from '../api'
 
 export const useBookmarkStore = defineStore('bookmarks', {
   state: () => ({
-    bookmarks: useLocalStorage('koby-bookmarks', []),
-    collections: useLocalStorage('koby-collections', [
-      { id: 1, name: '默认收藏夹', icon: '📁', color: '#3B82F6' },
-      { id: 2, name: '工作', icon: '💼', color: '#10B981' },
-      { id: 3, name: '学习', icon: '📚', color: '#F59E0B' }
-    ])
+    bookmarks: [],
+    collections: [],
+    loading: {
+      bookmarks: false,
+      collections: false,
+      operations: false
+    },
+    error: null
   }),
   getters: {
     getBookmarksByCollection: (state) => {
-      return (collectionId) => state.bookmarks.filter(bookmark => bookmark.collectionId === collectionId)
+      return (collectionId) => state.bookmarks.filter(bookmark => bookmark.collection_id === collectionId)
     },
     getAllCollections: (state) => state.collections
   },
   actions: {
-    addBookmark(bookmark) {
-      const newBookmark = {
-        id: Date.now(),
-        createdAt: new Date().toISOString(),
-        ...bookmark
-      }
-      this.bookmarks.push(newBookmark)
-      return newBookmark
+    // 初始化数据
+    async initialize() {
+      await Promise.all([
+        this.fetchBookmarks(),
+        this.fetchCollections()
+      ])
     },
-    updateBookmark(id, data) {
-      const index = this.bookmarks.findIndex(b => b.id === id)
-      if (index !== -1) {
-        this.bookmarks[index] = { ...this.bookmarks[index], ...data }
-      }
-    },
-    removeBookmark(id) {
-      this.bookmarks = this.bookmarks.filter(b => b.id !== id)
-    },
-    addCollection(collection) {
-      const newCollection = {
-        id: Date.now(),
-        ...collection
-      }
-      this.collections.push(newCollection)
-      return newCollection
-    },
-    updateCollection(id, data) {
-      const index = this.collections.findIndex(c => c.id === id)
-      if (index !== -1) {
-        this.collections[index] = { ...this.collections[index], ...data }
-      }
-    },
-    removeCollection(id) {
-      // 删除收藏夹前，将该收藏夹下的书签移动到默认收藏夹
-      this.bookmarks.forEach(bookmark => {
-        if (bookmark.collectionId === id) {
-          bookmark.collectionId = 1 // 默认收藏夹ID
-        }
-      })
-      this.collections = this.collections.filter(c => c.id !== id)
-    },
-    importBookmarks(data) {
+
+    // 获取所有书签
+    async fetchBookmarks() {
+      this.loading.bookmarks = true
+      this.error = null
       try {
-        const importedData = JSON.parse(data)
-        if (Array.isArray(importedData.bookmarks)) {
-          this.bookmarks = [...this.bookmarks, ...importedData.bookmarks]
+        this.bookmarks = await bookmarksAPI.getAll()
+      } catch (error) {
+        console.error('获取书签失败:', error)
+        this.error = error.message
+      } finally {
+        this.loading.bookmarks = false
+      }
+    },
+
+    // 获取所有收藏夹
+    async fetchCollections() {
+      this.loading.collections = true
+      this.error = null
+      try {
+        this.collections = await collectionsAPI.getAll()
+      } catch (error) {
+        console.error('获取收藏夹失败:', error)
+        this.error = error.message
+      } finally {
+        this.loading.collections = false
+      }
+    },
+
+    // 添加书签
+    async addBookmark(bookmark) {
+      this.loading.operations = true
+      this.error = null
+      try {
+        // 将collectionId转换为collection_id，适配后端API
+        const apiBookmark = {
+          ...bookmark,
+          collection_id: bookmark.collectionId
         }
-        if (Array.isArray(importedData.collections)) {
-          this.collections = [...this.collections, ...importedData.collections]
+        delete apiBookmark.collectionId
+
+        const newBookmark = await bookmarksAPI.create(apiBookmark)
+        await this.fetchBookmarks() // 重新获取所有书签
+        return newBookmark
+      } catch (error) {
+        console.error('添加书签失败:', error)
+        this.error = error.message
+        return null
+      } finally {
+        this.loading.operations = false
+      }
+    },
+
+    // 更新书签
+    async updateBookmark(id, data) {
+      this.loading.operations = true
+      this.error = null
+      try {
+        // 如果有collectionId，转换为collection_id
+        const apiData = { ...data }
+        if (apiData.collectionId) {
+          apiData.collection_id = apiData.collectionId
+          delete apiData.collectionId
         }
-        return true
+
+        await bookmarksAPI.update(id, apiData)
+        await this.fetchBookmarks() // 重新获取所有书签
+      } catch (error) {
+        console.error(`更新书签ID=${id}失败:`, error)
+        this.error = error.message
+      } finally {
+        this.loading.operations = false
+      }
+    },
+
+    // 删除书签
+    async removeBookmark(id) {
+      this.loading.operations = true
+      this.error = null
+      try {
+        await bookmarksAPI.delete(id)
+        await this.fetchBookmarks() // 重新获取所有书签
+      } catch (error) {
+        console.error(`删除书签ID=${id}失败:`, error)
+        this.error = error.message
+      } finally {
+        this.loading.operations = false
+      }
+    },
+
+    // 添加收藏夹
+    async addCollection(collection) {
+      this.loading.operations = true
+      this.error = null
+      try {
+        const newCollection = await collectionsAPI.create(collection)
+        await this.fetchCollections() // 重新获取所有收藏夹
+        return newCollection
+      } catch (error) {
+        console.error('添加收藏夹失败:', error)
+        this.error = error.message
+        return null
+      } finally {
+        this.loading.operations = false
+      }
+    },
+
+    // 更新收藏夹
+    async updateCollection(id, data) {
+      this.loading.operations = true
+      this.error = null
+      try {
+        await collectionsAPI.update(id, data)
+        await this.fetchCollections() // 重新获取所有收藏夹
+      } catch (error) {
+        console.error(`更新收藏夹ID=${id}失败:`, error)
+        this.error = error.message
+      } finally {
+        this.loading.operations = false
+      }
+    },
+
+    // 删除收藏夹
+    async removeCollection(id) {
+      this.loading.operations = true
+      this.error = null
+      try {
+        await collectionsAPI.delete(id)
+        // 后端会自动将该收藏夹下的书签移动到默认收藏夹
+        await Promise.all([
+          this.fetchBookmarks(),
+          this.fetchCollections()
+        ])
+      } catch (error) {
+        console.error(`删除收藏夹ID=${id}失败:`, error)
+        this.error = error.message
+      } finally {
+        this.loading.operations = false
+      }
+    },
+
+    // 导入数据
+    async importBookmarks(data) {
+      this.loading.operations = true
+      this.error = null
+      try {
+        const result = await dataAPI.import(JSON.parse(data))
+        if (result && result.success) {
+          await Promise.all([
+            this.fetchBookmarks(),
+            this.fetchCollections()
+          ])
+          return true
+        }
+        return false
       } catch (error) {
         console.error('导入数据失败:', error)
+        this.error = error.message
         return false
+      } finally {
+        this.loading.operations = false
       }
     },
-    exportBookmarks() {
-      return JSON.stringify({
-        bookmarks: this.bookmarks,
-        collections: this.collections
-      })
+
+    // 导出数据
+    async exportBookmarks() {
+      this.loading.operations = true
+      this.error = null
+      try {
+        const data = await dataAPI.export()
+        return JSON.stringify(data)
+      } catch (error) {
+        console.error('导出数据失败:', error)
+        this.error = error.message
+        return null
+      } finally {
+        this.loading.operations = false
+      }
     }
   }
 })
