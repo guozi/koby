@@ -51,38 +51,7 @@
     <!-- 数据导入导出 -->
     <div class="mb-8">
       <h3 class="text-lg font-semibold mb-4">数据导入导出</h3>
-      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-4">
-        <div class="mb-4">
-          <h4 class="font-medium mb-2">导出数据</h4>
-          <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">将您的所有链接和收藏夹导出为JSON文件</p>
-          <button @click="exportData" class="btn btn-primary">
-            导出数据
-          </button>
-        </div>
-        <div>
-          <h4 class="font-medium mb-2">导入数据</h4>
-          <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">从JSON文件导入链接和收藏夹</p>
-          <div class="flex items-center">
-            <input 
-              type="file" 
-              ref="fileInput" 
-              accept=".json" 
-              class="hidden" 
-              @change="handleFileUpload"
-            >
-            <button @click="$refs.fileInput.click()" class="btn btn-secondary">
-              选择文件
-            </button>
-            <span v-if="importFileName" class="ml-3 text-sm text-gray-600">已选择: {{ importFileName }}</span>
-          </div>
-          <div v-if="importError" class="mt-2 text-sm text-red-500">
-            {{ importError }}
-          </div>
-          <div v-if="importSuccess" class="mt-2 text-sm text-green-500">
-            数据导入成功！
-          </div>
-        </div>
-      </div>
+      <ImportExportPanel />
     </div>
 
     <!-- 关于 -->
@@ -256,6 +225,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useBookmarkStore } from '../stores/bookmarks'
+import ImportExportPanel from '../components/ImportExportPanel.vue'
 
 const bookmarkStore = useBookmarkStore()
 
