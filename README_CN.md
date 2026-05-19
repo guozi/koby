@@ -49,7 +49,7 @@ Koby 是一个简洁高效的自托管书签管理器，适合个人和小团队
 | Lorem Ipsum | 生成占位假文本段落 |
 | JWT 解码 | 解码 JWT Token，查看 Header/Payload，检查过期状态 |
 | Properties ↔ YAML | Properties 与 YAML 格式互转 |
-| Cron 表达式 | 解析 Cron 表达式，人类可读描述 + 接下来 5 次执行时间 |
+| Cron 表达式 | 解析 Quartz 6 位 Cron 表达式（`秒 分 时 日 月 周`），人类可读描述 + 接下来 5 次执行时间 |
 | HTTP 状态码 | 可搜索的 HTTP 状态码速查表 |
 | 进制转换 | BIN/OCT/DEC/HEX 实时互转 |
 | Markdown 预览 | 左右分栏实时 Markdown 编辑与预览 |

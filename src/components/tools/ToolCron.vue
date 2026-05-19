@@ -3,7 +3,7 @@
     <!-- Expression input + copy -->
     <div>
       <div class="flex items-center gap-2">
-        <input v-model="expr" type="text" class="input font-mono text-sm flex-1" placeholder="* * * * *" />
+        <input v-model="expr" type="text" class="input font-mono text-sm flex-1" placeholder="* * * * * ?" />
         <button @click="copyResult(expr.trim())" class="btn btn-outline text-sm flex-shrink-0" :disabled="!expr.trim()">{{ t('toolbox.copy') }}</button>
       </div>
       <div class="flex flex-wrap gap-1.5 mt-2">
@@ -26,6 +26,7 @@
             <option value="every">{{ t('toolbox.cronModeEvery') }}</option>
             <option value="interval">{{ t('toolbox.cronModeInterval') }}</option>
             <option value="specific">{{ t('toolbox.cronModeSpecific') }}</option>
+            <option v-if="idx === 3 || idx === 5" value="none">{{ t('toolbox.cronModeNone') }}</option>
           </select>
           <select v-if="fieldModes[idx] === 'interval'" v-model="fieldIntervals[idx]" @change="syncFromEditor"
             class="input text-xs py-1 px-2 w-auto">
@@ -77,10 +78,10 @@ const error = ref('')
 const description = ref('')
 const nextRuns = ref([])
 
-// Editor state
-const fieldModes = reactive(['every', 'every', 'every', 'every', 'every'])
-const fieldIntervals = reactive([2, 2, 2, 2, 2])
-const fieldSpecific = reactive([new Set(), new Set(), new Set(), new Set(), new Set()])
+// Editor state - 6 fields: second, minute, hour, day, month, weekday
+const fieldModes = reactive(['every', 'every', 'every', 'every', 'every', 'every'])
+const fieldIntervals = reactive([2, 2, 2, 2, 2, 2])
+const fieldSpecific = reactive([new Set(), new Set(), new Set(), new Set(), new Set(), new Set()])
 
 // Suppress sync loops
 let syncFromEditorLock = false
@@ -92,17 +93,19 @@ const monthNames = () => [
   t('toolbox.cronJul'), t('toolbox.cronAug'), t('toolbox.cronSep'),
   t('toolbox.cronOct'), t('toolbox.cronNov'), t('toolbox.cronDec')
 ]
+// Quartz weekday: 1=Sun ... 7=Sat. UI display index = value - 1.
 const weekdayNames = () => [
   t('toolbox.cronSun'), t('toolbox.cronMon'), t('toolbox.cronTue'),
   t('toolbox.cronWed'), t('toolbox.cronThu'), t('toolbox.cronFri'), t('toolbox.cronSat')
 ]
 
 const fieldDefs = computed(() => [
+  { label: t('toolbox.cronSecond'), min: 0, max: 59, values: genValues(0, 59, null) },
   { label: t('toolbox.cronMinute'), min: 0, max: 59, values: genValues(0, 59, null) },
   { label: t('toolbox.cronHour'), min: 0, max: 23, values: genValues(0, 23, null) },
   { label: t('toolbox.cronDay'), min: 1, max: 31, values: genValues(1, 31, null) },
   { label: t('toolbox.cronMonth'), min: 1, max: 12, values: genValues(1, 12, monthNames()) },
-  { label: t('toolbox.cronWeekday'), min: 0, max: 6, values: genValues(0, 6, weekdayNames()) },
+  { label: t('toolbox.cronWeekday'), min: 1, max: 7, values: genValues(1, 7, weekdayNames()) },
 ])
 
 function genValues(min, max, names) {
@@ -119,22 +122,23 @@ function intervalOptions(field) {
   return opts
 }
 
-// Presets
+// Presets - Quartz 6-field
 const presets = computed(() => [
-  { label: t('toolbox.cronEveryMin'), value: '* * * * *' },
-  { label: t('toolbox.cronEvery5Min'), value: '*/5 * * * *' },
-  { label: t('toolbox.cronEvery30Min'), value: '*/30 * * * *' },
-  { label: t('toolbox.cronEveryHour'), value: '0 * * * *' },
-  { label: t('toolbox.cronEveryDay2am'), value: '0 2 * * *' },
-  { label: t('toolbox.cronWeekday9am'), value: '0 9 * * 1-5' },
-  { label: t('toolbox.cronEveryWeek'), value: '0 0 * * 0' },
-  { label: t('toolbox.cronEveryMonth'), value: '0 0 1 * *' },
-  { label: t('toolbox.cron1st15th'), value: '0 0 1,15 * *' },
-  { label: t('toolbox.cronMonFri'), value: '0 0 * * 1,5' },
+  { label: t('toolbox.cronEveryMin'), value: '0 * * * * ?' },
+  { label: t('toolbox.cronEvery5Min'), value: '0 */5 * * * ?' },
+  { label: t('toolbox.cronEvery30Min'), value: '0 */30 * * * ?' },
+  { label: t('toolbox.cronEveryHour'), value: '0 0 * * * ?' },
+  { label: t('toolbox.cronEveryDay2am'), value: '0 0 2 * * ?' },
+  { label: t('toolbox.cronWeekday9am'), value: '0 0 9 ? * 2-6' },
+  { label: t('toolbox.cronEveryWeek'), value: '0 0 0 ? * 1' },
+  { label: t('toolbox.cronEveryMonth'), value: '0 0 0 1 * ?' },
+  { label: t('toolbox.cron1st15th'), value: '0 0 0 1,15 * ?' },
+  { label: t('toolbox.cronMonFri'), value: '0 0 0 ? * 2,6' },
 ])
 
-// Parse cron field into values
+// Parse a cron field into a sorted list of values. '?' returns empty list.
 function parseField(field, min, max) {
+  if (field === '?') return []
   const values = new Set()
   for (const part of field.split(',')) {
     const stepMatch = part.match(/^(.+)\/(\d+)$/)
@@ -152,40 +156,74 @@ function parseField(field, min, max) {
   return [...values].sort((a, b) => a - b)
 }
 
+// Treat '*' and '?' as unconstrained for matching
+function fieldToSet(field, min, max) {
+  if (field === '*' || field === '?') return null
+  return new Set(parseField(field, min, max))
+}
+
+function getStepValue(field) {
+  const m = field.match(/^\*\/(\d+)$/)
+  return m ? parseInt(m[1]) : null
+}
+
 // Build natural language description
 function buildDescription(parts) {
-  const [min, hour, day, month, weekday] = parts
+  const [sec, min, hour, day, month, weekday] = parts
   const wdNames = weekdayNames()
   const mNames = monthNames()
 
-  // Every minute
-  if (min === '*' && hour === '*' && day === '*' && month === '*' && weekday === '*') {
-    return t('toolbox.cronDescEveryMin')
-  }
-
-  // */N patterns
+  const secStep = getStepValue(sec)
   const minStep = getStepValue(min)
   const hourStep = getStepValue(hour)
+  const dayFree = day === '*' || day === '?'
+  const wkFree = weekday === '*' || weekday === '?'
 
+  // Every second
+  if (sec === '*' && min === '*' && hour === '*' && dayFree && month === '*' && wkFree) {
+    return t('toolbox.cronDescEverySec')
+  }
+  // Every N seconds
+  if (secStep && min === '*' && hour === '*' && dayFree && month === '*' && wkFree) {
+    return t('toolbox.cronDescEveryNSec', { n: secStep })
+  }
+  // Every minute
+  if (sec === '0' && min === '*' && hour === '*' && dayFree && month === '*' && wkFree) {
+    return t('toolbox.cronDescEveryMin')
+  }
   // Every N minutes
-  if (minStep && hour === '*' && day === '*' && month === '*' && weekday === '*') {
+  if (sec === '0' && minStep && hour === '*' && dayFree && month === '*' && wkFree) {
     return t('toolbox.cronDescEveryNMin', { n: minStep })
   }
-
+  // Every hour
+  if (sec === '0' && min === '0' && hour === '*' && dayFree && month === '*' && wkFree) {
+    return t('toolbox.cronEveryHour')
+  }
   // Every N hours
-  if (min === '0' && hourStep && day === '*' && month === '*' && weekday === '*') {
+  if (sec === '0' && min === '0' && hourStep && dayFree && month === '*' && wkFree) {
     return t('toolbox.cronDescEveryNHour', { n: hourStep })
   }
 
-  // Build composite description
+  // Composite description: time + date
   let timePart = ''
+  const showSeconds = sec !== '0' && sec !== '*'
   if (min !== '*' && hour !== '*') {
     const hours = parseField(hour, 0, 23)
     const mins = parseField(min, 0, 59)
-    if (hours.length <= 3 && mins.length === 1) {
-      timePart = hours.map(h => `${String(h).padStart(2, '0')}:${String(mins[0]).padStart(2, '0')}`).join(', ')
+    const secs = sec === '*' ? null : parseField(sec, 0, 59)
+    if (hours.length <= 3 && mins.length === 1 && (!secs || secs.length === 1)) {
+      const s = secs ? secs[0] : 0
+      timePart = hours.map(h =>
+        showSeconds
+          ? `${String(h).padStart(2, '0')}:${String(mins[0]).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+          : `${String(h).padStart(2, '0')}:${String(mins[0]).padStart(2, '0')}`
+      ).join(', ')
     } else {
-      timePart = t('toolbox.cronHour') + ' ' + hours.join(',') + ' ' + t('toolbox.cronMinute') + ' ' + mins.join(',')
+      const pieces = []
+      pieces.push(t('toolbox.cronHour') + ' ' + hours.join(','))
+      pieces.push(t('toolbox.cronMinute') + ' ' + mins.join(','))
+      if (showSeconds && secs) pieces.push(t('toolbox.cronSecond') + ' ' + secs.join(','))
+      timePart = pieces.join(' ')
     }
   } else if (hour !== '*') {
     const hours = parseField(hour, 0, 23)
@@ -195,24 +233,23 @@ function buildDescription(parts) {
     timePart = t('toolbox.cronMinute') + ' ' + mins.join(', ')
   } else if (minStep) {
     timePart = t('toolbox.cronDescEveryNMin', { n: minStep })
+  } else if (secStep) {
+    timePart = t('toolbox.cronDescEveryNSec', { n: secStep })
   }
 
   let datePart = ''
-  // Weekday
-  if (weekday !== '*' && day === '*') {
-    const wds = parseField(weekday, 0, 6)
-    if (isConsecutiveRange(weekday, 0, 6) && weekday === '1-5') {
+  if (!wkFree && dayFree) {
+    const wds = parseField(weekday, 1, 7)
+    if (weekday === '2-6') {
       datePart = t('toolbox.cronDescWeekdays')
     } else {
-      datePart = t('toolbox.cronDescOnWeekday', { days: wds.map(w => wdNames[w]).join(', ') })
+      datePart = t('toolbox.cronDescOnWeekday', { days: wds.map(w => wdNames[w - 1]).join(', ') })
     }
   }
-  // Day of month
-  if (day !== '*') {
+  if (!dayFree) {
     const days = parseField(day, 1, 31)
     datePart = t('toolbox.cronDescOnDay', { days: days.join(', ') })
   }
-  // Month
   let monthPart = ''
   if (month !== '*') {
     const months = parseField(month, 1, 12)
@@ -223,31 +260,44 @@ function buildDescription(parts) {
   return segments.join(' ') || t('toolbox.cronDescCustom')
 }
 
-function getStepValue(field) {
-  const m = field.match(/^\*\/(\d+)$/)
-  return m ? parseInt(m[1]) : null
-}
-
-function isConsecutiveRange(field) {
-  return /^\d+-\d+$/.test(field)
-}
-
-// Get next execution times
+// Next execution times (Quartz 6-field). Outer loop iterates minutes; inner enumerates matching seconds.
 function getNextRuns(parts, count = 5) {
-  const ranges = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 6]]
-  const sets = parts.map((f, i) => f === '*' ? null : new Set(parseField(f, ranges[i][0], ranges[i][1])))
+  const sets = [
+    fieldToSet(parts[0], 0, 59),
+    fieldToSet(parts[1], 0, 59),
+    fieldToSet(parts[2], 0, 23),
+    fieldToSet(parts[3], 1, 31),
+    fieldToSet(parts[4], 1, 12),
+    fieldToSet(parts[5], 1, 7),
+  ]
   const results = []
-  const d = new Date()
-  d.setSeconds(0, 0)
-  d.setMinutes(d.getMinutes() + 1)
-  const now = Date.now()
-  for (let i = 0; i < 525600 && results.length < count; i++) {
-    if ((!sets[0] || sets[0].has(d.getMinutes())) &&
-        (!sets[1] || sets[1].has(d.getHours())) &&
-        (!sets[2] || sets[2].has(d.getDate())) &&
-        (!sets[3] || sets[3].has(d.getMonth() + 1)) &&
-        (!sets[4] || sets[4].has(d.getDay()))) {
-      results.push({ time: d.toLocaleString(), relative: formatRelative(d.getTime() - now) })
+  const startTs = Date.now()
+  const now = new Date()
+  now.setMilliseconds(0)
+  const startSec = now.getSeconds() + 1
+  const d = new Date(now)
+  d.setSeconds(0)
+  const maxMinutes = 525600 // ≈ 1 year
+  for (let i = 0; i < maxMinutes && results.length < count; i++) {
+    if ((!sets[1] || sets[1].has(d.getMinutes())) &&
+        (!sets[2] || sets[2].has(d.getHours())) &&
+        (!sets[3] || sets[3].has(d.getDate())) &&
+        (!sets[4] || sets[4].has(d.getMonth() + 1)) &&
+        (!sets[5] || sets[5].has(d.getDay() + 1))) {
+      const minSec = i === 0 ? startSec : 0
+      let secCandidates
+      if (sets[0]) {
+        secCandidates = [...sets[0]].filter(s => s >= minSec).sort((a, b) => a - b)
+      } else {
+        secCandidates = []
+        for (let s = minSec; s <= 59; s++) secCandidates.push(s)
+      }
+      for (const sec of secCandidates) {
+        if (results.length >= count) break
+        const t = new Date(d)
+        t.setSeconds(sec)
+        results.push({ time: t.toLocaleString(), relative: formatRelative(t.getTime() - startTs) })
+      }
     }
     d.setMinutes(d.getMinutes() + 1)
   }
@@ -278,9 +328,10 @@ function syncFromEditor() {
   if (syncFromInputLock) return
   syncFromEditorLock = true
   const defs = fieldDefs.value
-  const parts = defs.map((def, idx) => {
+  const parts = defs.map((_, idx) => {
     const mode = fieldModes[idx]
     if (mode === 'every') return '*'
+    if (mode === 'none') return '?'
     if (mode === 'interval') return `*/${fieldIntervals[idx]}`
     if (mode === 'specific') {
       const vals = [...fieldSpecific[idx]].sort((a, b) => a - b)
@@ -296,9 +347,11 @@ function syncFromEditor() {
 function syncFromInput(parts) {
   if (syncFromEditorLock) return
   syncFromInputLock = true
-  const ranges = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 6]]
+  const ranges = [[0, 59], [0, 59], [0, 23], [1, 31], [1, 12], [1, 7]]
   parts.forEach((field, idx) => {
-    if (field === '*') {
+    if (field === '?') {
+      fieldModes[idx] = 'none'
+    } else if (field === '*') {
       fieldModes[idx] = 'every'
     } else if (/^\*\/\d+$/.test(field)) {
       fieldModes[idx] = 'interval'
@@ -335,7 +388,14 @@ watch(expr, (val) => {
   const trimmed = val.trim()
   if (!trimmed) return
   const parts = trimmed.split(/\s+/)
-  if (parts.length !== 5) { error.value = t('toolbox.cronInvalid'); return }
+  if (parts.length !== 6) { error.value = t('toolbox.cronInvalid'); return }
+  // '?' only allowed in day-of-month (idx 3) and day-of-week (idx 5)
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i] === '?' && i !== 3 && i !== 5) {
+      error.value = t('toolbox.cronInvalid')
+      return
+    }
+  }
   try {
     syncFromInput(parts)
     description.value = buildDescription(parts)

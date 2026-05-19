@@ -49,7 +49,7 @@ All tools run entirely in the browser with zero server requests.
 | Lorem Ipsum | Generate placeholder text |
 | JWT Decoder | Decode JWT tokens, inspect header/payload, check expiry |
 | Properties ↔ YAML | Convert between Properties and YAML formats |
-| Cron Expression | Parse cron with human-readable descriptions + next 5 runs |
+| Cron Expression | Parse Quartz 6-field cron (`sec min hour day month weekday`) with human-readable descriptions + next 5 runs |
 | HTTP Status Codes | Searchable reference for all HTTP status codes |
 | Radix Converter | Real-time BIN/OCT/DEC/HEX conversion |
 | Markdown Preview | Live side-by-side Markdown editor and preview |
